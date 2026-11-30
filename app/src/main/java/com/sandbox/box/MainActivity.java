@@ -5,118 +5,97 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.os.Bundle;
-import android.widget.ArrayAdapter;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ListView;
-import android.widget.Toast;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.util.ArrayList;
-import java.util.List;
-
+import android.widget.*;
+import java.io.*;
+import java.util.*;
 import top.niunaijun.blackbox.BlackBoxCore;
 
 public class MainActivity extends Activity {
-    private static final int PICK_APK = 1;
-    private static final int VIRTUAL_USER = 0;
-
+    private static final int PICK = 1, USER = 0; // USER = virtual space id
     private final List<ApplicationInfo> apps = new ArrayList<>();
-    private final List<String> names = new ArrayList<>();
     private ArrayAdapter<String> adapter;
+    private final List<String> names = new ArrayList<>();
 
-    @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
-
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-
         Button add = new Button(this);
         add.setText("Import APK");
-        add.setOnClickListener(view -> {
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.setType("application/vnd.android.package-archive");
-            startActivityForResult(intent, PICK_APK);
+        add.setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, PICK);
         });
-
+        Button log = new Button(this);
+        log.setText("Share debug log (if app freezes/crashes)");
+        log.setOnClickListener(v -> shareLog());
         ListView list = new ListView(this);
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, names);
         list.setAdapter(adapter);
-        list.setOnItemClickListener((parent, view, position, id) ->
-                BlackBoxCore.get().launchApk(apps.get(position).packageName, VIRTUAL_USER));
-        list.setOnItemLongClickListener((parent, view, position, id) -> {
-            BlackBoxCore.get().uninstallPackageAsUser(
-                    apps.get(position).packageName, VIRTUAL_USER);
+        list.setOnItemClickListener((p, v, pos, id) ->
+            BlackBoxCore.get().launchApk(apps.get(pos).packageName, USER));
+        list.setOnItemLongClickListener((p, v, pos, id) -> {
+            BlackBoxCore.get().uninstallPackageAsUser(apps.get(pos).packageName, USER);
             refresh();
             return true;
         });
-
         root.addView(add);
+        root.addView(log);
         root.addView(list);
         setContentView(root);
         refresh();
     }
 
-    private void refresh() {
-        apps.clear();
-        names.clear();
-
-        List<ApplicationInfo> installed =
-                BlackBoxCore.get().getInstalledApplications(0, VIRTUAL_USER);
-
-        if (installed != null) {
-            for (ApplicationInfo app : installed) {
-                apps.add(app);
-                names.add(app.loadLabel(getPackageManager()) + "\n" + app.packageName);
+    private void shareLog() {
+        new Thread(() -> {
+            try {
+                Process pr = Runtime.getRuntime().exec(new String[]{"logcat", "-d", "-t", "800", "*:W"});
+                BufferedReader r = new BufferedReader(new InputStreamReader(pr.getInputStream()));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line).append('\n');
+                String text = sb.length() > 60000 ? sb.substring(sb.length() - 60000) : sb.toString();
+                runOnUiThread(() -> {
+                    Intent i = new Intent(Intent.ACTION_SEND);
+                    i.setType("text/plain");
+                    i.putExtra(Intent.EXTRA_TEXT, text);
+                    startActivity(Intent.createChooser(i, "Share log"));
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Log failed: " + e, Toast.LENGTH_LONG).show());
             }
+        }).start();
+    }
+
+    private void refresh() {
+        apps.clear(); names.clear();
+        List<ApplicationInfo> l = BlackBoxCore.get().getInstalledApplications(0, USER);
+        if (l != null) for (ApplicationInfo a : l) {
+            apps.add(a);
+            names.add(a.loadLabel(getPackageManager()) + "\n" + a.packageName);
         }
         adapter.notifyDataSetChanged();
     }
 
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-
-        if (requestCode != PICK_APK || resultCode != RESULT_OK
-                || data == null || data.getData() == null) {
-            return;
-        }
-
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK || res != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         new Thread(() -> {
-            File apk = new File(getCacheDir(), "sandbox-import.apk");
             try {
-                try (InputStream input = getContentResolver().openInputStream(uri);
-                     OutputStream output = new FileOutputStream(apk)) {
-                    if (input == null) {
-                        throw new IllegalStateException("Unable to read the selected APK");
-                    }
-                    byte[] buffer = new byte[64 * 1024];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) {
-                        output.write(buffer, 0, count);
-                    }
+                File f = new File(getCacheDir(), "import.apk");
+                try (InputStream in = getContentResolver().openInputStream(uri);
+                     OutputStream out = new FileOutputStream(f)) {
+                    byte[] buf = new byte[65536]; int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
                 }
-
-                BlackBoxCore.get().installPackageAsUser(apk, VIRTUAL_USER);
-                runOnUiThread(() -> {
-                    refresh();
-                    Toast.makeText(this, "Install request completed",
-                            Toast.LENGTH_SHORT).show();
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> Toast.makeText(this,
-                        "Import failed: " + error.getMessage(),
-                        Toast.LENGTH_LONG).show());
-            } finally {
-                // Best-effort cleanup; the engine should have copied what it needs.
-                //noinspection ResultOfMethodCallIgnored
-                apk.delete();
+                BlackBoxCore.get().installPackageAsUser(f, USER);
+                f.delete();
+                runOnUiThread(() -> { refresh(); Toast.makeText(this, "Installed in sandbox", Toast.LENGTH_SHORT).show(); });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Failed: " + e, Toast.LENGTH_LONG).show());
             }
         }).start();
     }
