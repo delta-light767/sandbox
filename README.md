@@ -1,49 +1,41 @@
-# Sandbox Box
+# PHANTOM SPACE
 
-An Android application prototype for importing APK files into a separate virtual app space powered by the BlackBox engine.
+PHANTOM SPACE is a companion dashboard for Samsung Secure Folder and Android's supported private-app workflows.
 
-## Current project status
+## What it does
 
-This repository contains the Android host application and a GitHub Actions debug-build workflow. The virtualization engine integration is **not yet verified**.
+- Detects whether Samsung Secure Folder can be launched from the device.
+- Opens Secure Folder when available, or directs the user to Samsung security settings.
+- Provides a guided APK workflow for placing an APK inside Secure Folder.
+- Explains the difference between normal app installs and protected-space installs.
+- Uses a dark, responsive native Android interface.
 
-The original project references:
+## Important platform boundary
 
-```gradle
-implementation 'com.github.ALEX5402:NewBlackbox:main-SNAPSHOT'
-```
+PHANTOM SPACE is **not** a virtualization engine and does not create a second Android operating system. Ordinary third-party apps cannot silently install APKs into Samsung Secure Folder, administer its security settings, or bypass its authentication. App installation inside Secure Folder must be completed using Samsung's supported UI, such as its own Play Store or Add files / My Files flow.
 
-The upstream NewBlackbox project currently documents integration through its built AAR/modules rather than confirming this Maven coordinate. Therefore, a successful GitHub Actions run must not be assumed until the dependency is resolved and the app is tested on a device.
+Secure Folder availability depends on the exact Galaxy model, firmware, region, and Samsung account configuration. The app's launch check is best-effort; a missing launch intent does not conclusively prove the feature is unsupported.
 
 ## Build
 
-1. Open this repository in Android Studio.
-2. Use JDK 17 and Android SDK 34.
-3. Sync Gradle.
-4. Run `gradle assembleDebug` (or build the `app` debug variant).
+- JDK 17
+- Gradle 8.13
+- Android SDK platform 35
+- Minimum Android API 24
+- Java 17 source compatibility
 
-GitHub Actions runs the same debug build on pushes and manual dispatches. If it succeeds, download the `SandboxBox-debug` artifact from the workflow run.
+Run:
 
-## App behaviour
+```bash
+gradle :app:assembleDebug
+```
 
-- Select an APK using Android's document picker.
-- Copy the selected APK into the app's private cache.
-- Request installation through the configured BlackBox engine.
-- Display installed virtual apps.
-- Tap an entry to request launch.
-- Long-press an entry to request uninstall.
+GitHub Actions builds the debug APK on pushes to `main` and on manual dispatch. Download the `Phantom-Space-debug` artifact from the successful workflow run.
 
-## Important limitations
+## Package
 
-- This is a prototype, not a security boundary equivalent to Android's OS-level application sandbox or Samsung Secure Folder.
-- Virtualization engines may have compatibility issues with particular Android versions, devices, app architectures, Google services, and app integrity checks.
-- Do not import APKs from untrusted sources. A virtualized app can still access data or network resources exposed by the host/engine.
-- The app has not been independently security-audited.
-- The current UI uses the basic Android framework widgets.
+`com.phantomspace.app`
 
-## Upstream engine
+## Safety
 
-The project references [ALEX5402/NewBlackbox](https://github.com/ALEX5402/NewBlackbox). Review its source, license, release notes, and known issues before distributing a build.
-
-## License
-
-The original project files did not include a license. Do not assume the host application is open-source licensed until a license is selected and added. The upstream engine retains its own license and notices.
+Only install APKs from sources you trust. Secure Folder provides Samsung-managed separation, but no app should promise absolute protection from every threat.
