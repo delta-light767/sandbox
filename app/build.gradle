@@ -4,12 +4,11 @@ plugins {
 
 android {
     namespace 'com.sandbox.box'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'com.sandbox.box'
         minSdk 24
-        // Kept low for compatibility with the current virtual-engine prototype.
         targetSdk 28
         versionCode 1
         versionName '1.0'
@@ -29,8 +28,6 @@ android {
 }
 
 dependencies {
-    implementation 'androidx.appcompat:appcompat:1.6.1'
-
-    // TODO: Replace this unverified coordinate with a reproducible AAR/source integration.
-    implementation 'com.github.ALEX5402:NewBlackbox:main-SNAPSHOT'
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation project(':Bcore')
 }
