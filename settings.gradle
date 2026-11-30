@@ -5,12 +5,21 @@ pluginManagement {
         gradlePluginPortal()
     }
 }
+
 dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url 'https://jitpack.io' }
     }
 }
+
 rootProject.name = "SandboxBox"
+
 include ':app'
+include ':Bcore'
+include ':black-reflection'
+include ':compiler'
+
+project(':Bcore').projectDir = file('third_party/NewBlackbox/Bcore')
+project(':black-reflection').projectDir = file('third_party/NewBlackbox/black-reflection')
+project(':compiler').projectDir = file('third_party/NewBlackbox/compiler')
