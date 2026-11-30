@@ -1,20 +1,31 @@
 # PHANTOM SPACE
 
-PHANTOM SPACE is a companion dashboard for Samsung Secure Folder and Android's supported private-app workflows.
+PHANTOM SPACE is a standalone Android app with its own private APK library and app-management interface. It does not integrate with Samsung Secure Folder.
 
-## What it does
+## Hybrid architecture in this build
 
-- Detects whether Samsung Secure Folder can be launched from the device.
-- Opens Secure Folder when available, or directs the user to Samsung security settings.
-- Provides a guided APK workflow for placing an APK inside Secure Folder.
-- Explains the difference between normal app installs and protected-space installs.
-- Uses a dark, responsive native Android interface.
+1. **Standalone shell and library** — PHANTOM SPACE maintains its own local imported-APK catalogue in app-private storage.
+2. **Android install/launch layer** — imported APKs are handed to Android's official package installer after the user grants the required install-unknown-apps permission. Apps installed in the current Android profile can be discovered and launched from the library.
+3. **Profile fallback** — Android-managed work or secondary profiles can provide OS-level separation when the device owner or administrator provisions them. PHANTOM SPACE cannot silently create or administer those profiles.
+4. **Embedded container runtime** — the interface identifies this as an inactive capability in this build. No APK is claimed to be running virtually. A compatible runtime engine must be integrated and verified on the target Android firmware before in-container launch can be advertised.
 
-## Important platform boundary
+## Important Android limitations
 
-PHANTOM SPACE is **not** a virtualization engine and does not create a second Android operating system. Ordinary third-party apps cannot silently install APKs into Samsung Secure Folder, administer its security settings, or bypass its authentication. App installation inside Secure Folder must be completed using Samsung's supported UI, such as its own Play Store or Add files / My Files flow.
+- Importing an APK does not install it or create a second app instance.
+- Android normally permits one installed instance of a package per user/profile. A separate copy with independent app data requires another Android profile or a compatible container runtime.
+- Ordinary third-party apps cannot create a complete second Android OS on a stock phone.
+- A regular app cannot silently install packages inside another profile.
+- Play Store and apps relying on Google Play Services, Play Integrity, DRM, hardware-backed keys, or special native components may not work in third-party containers.
+- The app list uses QUERY_ALL_PACKAGES; distribution through Google Play would require policy review and an eligible core use case.
 
-Secure Folder availability depends on the exact Galaxy model, firmware, region, and Samsung account configuration. The app's launch check is best-effort; a missing launch intent does not conclusively prove the feature is unsupported.
+## Current working features
+
+- Standalone PHANTOM SPACE dark interface.
+- Local APK import and persistent library catalogue.
+- APK metadata inspection before adding it.
+- Safe content-URI handoff to Android's package installer.
+- Discovery and launch of apps installed in the current Android profile.
+- Clear status messaging for container/profile capabilities.
 
 ## Build
 
@@ -22,20 +33,14 @@ Secure Folder availability depends on the exact Galaxy model, firmware, region, 
 - Gradle 8.13
 - Android SDK platform 35
 - Minimum Android API 24
-- Java 17 source compatibility
+- Java 17
 
-Run:
+Run: gradle :app:assembleDebug
 
-```bash
-gradle :app:assembleDebug
-```
-
-GitHub Actions builds the debug APK on pushes to `main` and on manual dispatch. Download the `Phantom-Space-debug` artifact from the successful workflow run.
+GitHub Actions builds the debug APK on pushes to main and manual dispatch. Download the Phantom-Space-debug artifact from a successful workflow run.
 
 ## Package
 
-`com.phantomspace.app`
+com.phantomspace.app
 
-## Safety
-
-Only install APKs from sources you trust. Secure Folder provides Samsung-managed separation, but no app should promise absolute protection from every threat.
+Only import APKs from sources you trust. Android's package installer remains responsible for installation and confirmation.
