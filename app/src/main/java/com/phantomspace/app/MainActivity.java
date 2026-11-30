@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Build;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -225,7 +226,8 @@ public class MainActivity extends Activity {
             info.applicationInfo.publicSourceDir = apk.getAbsolutePath();
             String label = getPackageManager().getApplicationLabel(info.applicationInfo).toString();
             String pkg = info.packageName;
-            imported.add(new ApkEntry(label, pkg, Uri.fromFile(apk).toString()));
+            Uri internalUri = new Uri.Builder().scheme("content").authority("com.phantomspace.app.apkprovider").appendPath("imports").appendPath(apk.getName()).build();
+            imported.add(new ApkEntry(label, pkg, internalUri.toString()));
             saveLibrary();
             activeTab = "library";
             render();
