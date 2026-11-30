@@ -13,25 +13,29 @@ jobs:
     name: Build Sandbox Box
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout Sandbox Box
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Checkout pinned BlackBox engine source
+        run: |
+          git clone https://github.com/ALEX5402/NewBlackbox.git third_party/NewBlackbox
+          git -C third_party/NewBlackbox checkout 89b59836c66f173756a4ae258cf379a957649820
+
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.13'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          # The legacy "tools" SDK package no longer exists in current repositories.
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;29.0.13846066'
 
       - name: Build debug APK
         run: gradle assembleDebug --stacktrace
