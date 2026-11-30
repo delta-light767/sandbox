@@ -8,6 +8,7 @@ pluginManagement {
 
 dependencyResolutionManagement {
     repositories {
+        maven { url 'https://www.jitpack.io' }
         google()
         mavenCentral()
     }
