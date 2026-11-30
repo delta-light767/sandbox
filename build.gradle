@@ -6,4 +6,5 @@ plugins {
 ext {
     compileSdkVersion = 35
     minSdk = 24
+    targetSdkVersion = 28
 }
