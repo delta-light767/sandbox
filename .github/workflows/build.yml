@@ -1,8 +1,8 @@
-name: PHANTOM SPACE Android Build
+name: PHANTOM SPACE AVF Diagnostic Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, independent-local-environment]
   workflow_dispatch:
 
 permissions:
@@ -10,17 +10,11 @@ permissions:
 
 jobs:
   build:
-    name: Build PHANTOM SPACE with embedded runtime
+    name: Build PHANTOM SPACE diagnostic APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout PHANTOM SPACE
+      - name: Checkout source
         uses: actions/checkout@v4
-
-      - name: Fetch pinned BlackBox runtime source
-        run: |
-          git clone https://github.com/ALEX5402/NewBlackbox.git third_party/NewBlackbox
-          cd third_party/NewBlackbox
-          git checkout 89b59836c66f173756a4ae258cf379a957649820
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -33,18 +27,18 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Set up Android SDK and NDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;29.0.13846066'
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Build debug APK
+      - name: Build diagnostic APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Upload debug APK
+      - name: Upload diagnostic APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Phantom-Space-virtual-runtime-debug
+          name: Phantom-Space-AVF-Diagnostic-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
