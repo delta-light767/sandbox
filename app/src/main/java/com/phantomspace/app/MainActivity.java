@@ -43,6 +43,8 @@ public class MainActivity extends Activity {
     private LinearLayout list;
     private TextView summary;
     private boolean restoreStarted;
+    private int currentPage = 0;
+    private LinearLayout pageContent;
 
     private static class ApkEntry {
         String label;
@@ -75,48 +77,139 @@ public class MainActivity extends Activity {
     }
 
     private void render() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(BG);
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(26), dp(20), dp(28));
-        scroll.addView(page);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(BG);
+        shell.setPadding(dp(18), dp(22), dp(18), dp(14));
 
         TextView brand = text("PHANTOM SPACE", 12, ACCENT, true);
-        brand.setLetterSpacing(.12f);
-        page.addView(brand);
+        brand.setLetterSpacing(.14f);
+        shell.addView(brand);
 
-        TextView heading = text("My apps", 30, WHITE, true);
-        heading.setPadding(0, dp(7), 0, 0);
-        page.addView(heading);
+        TextView tagline = text("YOUR LOCAL VIRTUAL SPACE", 10, MUTED, true);
+        tagline.setPadding(0, dp(4), 0, dp(16));
+        shell.addView(tagline);
 
-        TextView subtitle = text("Your apps, kept in one private library.", 13, MUTED, false);
-        subtitle.setPadding(0, dp(3), 0, dp(18));
-        page.addView(subtitle);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels = {"HOME", "MY APPS", "SPACE INFO"};
+        for (int i = 0; i < labels.length; i++) {
+            final int page = i;
+            Button tab = button(labels[i], currentPage == i);
+            tab.setOnClickListener(v -> {
+                currentPage = page;
+                renderPage();
+            });
+            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(0, dp(42), 1);
+            if (i > 0) tabParams.leftMargin = dp(6);
+            tabs.addView(tab, tabParams);
+        }
+        shell.addView(tabs);
 
-        Button importButton = button("+  IMPORT APK", true);
-        importButton.setOnClickListener(v -> pickApk());
-        page.addView(importButton, new LinearLayout.LayoutParams(-1, dp(52)));
+        pageContent = new LinearLayout(this);
+        pageContent.setOrientation(LinearLayout.VERTICAL);
+        pageContent.setPadding(0, dp(18), 0, dp(12));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(pageContent);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        summary = text("", 12, MUTED, false);
-        summary.setPadding(0, dp(18), 0, dp(10));
-        page.addView(summary);
+        setContentView(shell);
+        renderPage();
+    }
 
-        list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        page.addView(list);
+    private void renderPage() {
+        if (pageContent == null) return;
+        pageContent.removeAllViews();
+        list = null;
+        summary = null;
 
-        TextView note = text("Only compatible APKs can run here. Some games need split APK files, Google services or device features that this runtime does not yet support.", 11, MUTED, false);
-        note.setPadding(0, dp(18), 0, 0);
-        page.addView(note);
+        if (currentPage == 0) {
+            TextView heading = text("Your private space", 27, WHITE, true);
+            pageContent.addView(heading);
+            TextView description = text("A local app container managed entirely from PHANTOM SPACE.", 13, MUTED, false);
+            description.setPadding(0, dp(5), 0, dp(18));
+            pageContent.addView(description);
 
-        setContentView(scroll);
-        refreshList();
+            int ready = 0;
+            for (ApkEntry entry : imported) if (isVirtualInstalled(entry.packageName)) ready++;
+            addInfoPanel("VIRTUAL LIBRARY", imported.size() + " saved app(s)  •  " + ready + " ready");
+            Button openLibrary = button("VIEW MY APPS", true);
+            openLibrary.setOnClickListener(v -> { currentPage = 1; render(); });
+            pageContent.addView(openLibrary, new LinearLayout.LayoutParams(-1, dp(48)));
+
+            Button importButton = button("+  IMPORT APK", false);
+            importButton.setOnClickListener(v -> pickApk());
+            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(-1, dp(48));
+            importParams.topMargin = dp(9);
+            pageContent.addView(importButton, importParams);
+
+            TextView localNote = text("Your imported APK copies and library records are stored in PHANTOM SPACE's private app storage. Guest apps are installed through the embedded virtual runtime, not Android's normal app installer.", 12, MUTED, false);
+            localNote.setPadding(0, dp(18), 0, 0);
+            pageContent.addView(localNote);
+        } else if (currentPage == 1) {
+            TextView heading = text("My apps", 27, WHITE, true);
+            pageContent.addView(heading);
+            TextView subtitle = text("Import once. Keep your saved library between sessions.", 12, MUTED, false);
+            subtitle.setPadding(0, dp(4), 0, dp(15));
+            pageContent.addView(subtitle);
+
+            Button importButton = button("+  IMPORT APK", true);
+            importButton.setOnClickListener(v -> pickApk());
+            pageContent.addView(importButton, new LinearLayout.LayoutParams(-1, dp(48)));
+
+            summary = text("", 12, MUTED, false);
+            summary.setPadding(0, dp(16), 0, dp(10));
+            pageContent.addView(summary);
+            list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            pageContent.addView(list);
+            refreshList();
+        } else {
+            TextView heading = text("Space information", 27, WHITE, true);
+            pageContent.addView(heading);
+            TextView subtitle = text("Local environment status and storage details.", 12, MUTED, false);
+            subtitle.setPadding(0, dp(4), 0, dp(16));
+            pageContent.addView(subtitle);
+
+            addInfoPanel("RUNTIME", "Embedded BlackBox application virtualization");
+            addInfoPanel("STORAGE", "PHANTOM SPACE private app storage");
+            addInfoPanel("SAVED APK LIBRARY", imported.size() + " app(s)");
+            addInfoPanel("NETWORK SIMULATOR", "Not connected — local-only design");
+
+            TextView limitation = text("Isolation boundary: this build uses application-level virtualization, not a separate Android operating system or guest kernel. Some apps and games may not work if they require unsupported Google services, Play Integrity, DRM, split APKs, special hardware or system components.", 12, MUTED, false);
+            limitation.setPadding(0, dp(8), 0, dp(14));
+            pageContent.addView(limitation);
+
+            TextView persistence = text("Persistence: installed guest apps and their virtual data are intended to remain when PHANTOM SPACE is closed or updated in place. Uninstalling PHANTOM SPACE or clearing its app data deletes its private virtual environment.", 12, MUTED, false);
+            pageContent.addView(persistence);
+        }
+    }
+
+    private void addInfoPanel(String title, String value) {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        panel.setBackgroundColor(PANEL);
+        TextView label = text(title, 10, ACCENT, true);
+        label.setLetterSpacing(.08f);
+        panel.addView(label);
+        TextView detail = text(value, 13, WHITE, false);
+        detail.setPadding(0, dp(5), 0, 0);
+        panel.addView(detail);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(9);
+        pageContent.addView(panel, params);
     }
 
     private void refreshList() {
+        if (currentPage == 0) {
+            renderPage();
+            return;
+        }
         if (list == null || summary == null) return;
         list.removeAllViews();
         int installed = 0;
