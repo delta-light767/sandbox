@@ -206,6 +206,10 @@ public class MainActivity extends Activity {
     }
 
     private void refreshList() {
+        if (currentPage == 0) {
+            renderPage();
+            return;
+        }
         if (list == null || summary == null) return;
         list.removeAllViews();
         int installed = 0;
