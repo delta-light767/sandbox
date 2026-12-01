@@ -1,53 +1,36 @@
-# PHANTOM SPACE — Independent Local Environment
+# PHANTOM SPACE — AVF device diagnostic
 
-## Product decision
+## Purpose
 
-PHANTOM SPACE is an independent, local-first Android app-container project. LambdaTest is inspiration only; there is no LambdaTest integration, account, API, server, or dependency. The project must not depend on a third-party hosted simulator.
+This branch temporarily replaces the old BlackBox APK-container launch experience with a read-only diagnostic for the Samsung Galaxy A15 5G (SM-A156), Android 15.
 
-The selected behavior is **local-only with persistent guest installations and data**.
+The diagnostic checks:
 
-## What "independent" means in this implementation
+- Manufacturer, model, device and product identifiers.
+- Android release and API level.
+- Supported CPU ABIs and whether the diagnostic process is 64-bit.
+- Whether Android declares the `android.software.virtualization_framework` feature.
+- Whether the AVF Java manager class and service can be accessed by an ordinary app.
+- VM capability flags, if the manager is accessible.
+- Available and total RAM, plus available app-filesystem storage.
 
-The host Android installation remains the owner of the PHANTOM SPACE app process. Inside that app, the embedded BlackBox runtime maintains a separate virtual package/user space for supported guest apps. PHANTOM SPACE owns its launcher UI, app library, imported APK copies, and guest app management.
+## Safety and limitations
 
-The implementation must:
-- Install guest APKs through the virtual runtime, never through Android's normal PackageInstaller flow.
-- Launch guest apps through the virtual runtime.
-- Keep imported APKs and library metadata in PHANTOM SPACE private storage.
-- Preserve virtual installations and guest data when PHANTOM SPACE is closed or the app is updated in place.
-- Provide an in-app home/launcher, app list, and settings/navigation UI.
-- Make failures visible and explain compatibility limits rather than silently claiming success.
+- No root, bootloader unlock, firmware flashing, system partition changes or network connection.
+- Does not attempt to create or boot a VM.
+- Does not claim that a feature flag or manager means a complete Android guest OS is supported.
+- AVF is a privileged/platform feature. A normal APK may be unable to use it even if parts of AVF exist on the device.
+- Microdroid is a minimal Android environment, not a ready-made general-purpose Android phone guest.
 
-## Non-negotiable technical boundary
+## Interpreting results
 
-BlackBox is application-level virtualization, not a complete Android operating-system VM. It does not provide a separate guest kernel, boot image, hardware abstraction layer, or guaranteed independent system services. Some apps may rely on Google Play services, Play Integrity, DRM, native ABI features, split APKs, external OBB assets, device attestation, or OS components that the runtime cannot reproduce.
+- **Feature absent + manager absent:** the installed system does not expose AVF to this app; stop the on-device VM plan for this stock firmware.
+- **Feature present + manager absent:** AVF is not accessible to this ordinary app; this is not sufficient to proceed.
+- **Manager present + non-protected capability:** a VM capability is visible, but a full Android guest and permission to launch it remain unproven.
+- **Manager present + protected capability:** still requires a separate engineering assessment of guest image, launch permissions, display/input, storage and device-specific compatibility.
 
-A genuine full Android guest OS would require a separate emulator/VM architecture and substantial device resources. A full VM cannot be promised as a practical, reliable on-device feature for a standard Galaxy A15. Therefore, this branch must describe its isolation accurately and must not claim total OS-level independence.
+## Build
 
-## Data and persistence rules
+GitHub Actions builds `app/build/outputs/apk/debug/app-debug.apk` and publishes the artifact named `Phantom-Space-AVF-Diagnostic-debug`.
 
-- Keep the existing application ID and signing continuity so users can update over the installed app.
-- Do not clear the runtime's private data during normal startup or app updates.
-- Do not uninstall/reinstall guest packages on every launch.
-- Keep guest APK copies and library metadata in app-private storage.
-- Removing a guest app must be an explicit user action.
-- Uninstalling PHANTOM SPACE or clearing its app data will remove its private virtual environment; Android app-private storage cannot survive that.
-
-## Implementation phases
-
-1. **Independent shell:** build a self-contained launcher/home screen and navigation inside PHANTOM SPACE while retaining the current virtual package manager.
-2. **Persistent library:** harden APK import, package identity, restore checks, update/replacement behavior, and storage validation.
-3. **Guest app lifecycle:** improve launch, back/home navigation, recent-app handling where supported by BlackBox, and explicit install/update/remove states.
-4. **Virtual settings:** expose only settings that can actually be controlled by the embedded runtime; label host-device settings separately.
-5. **Compatibility diagnostics:** detect APK format/ABI and show actionable errors for unsupported split packages, missing services, or runtime failures.
-6. **Device validation:** build and test on the user's exact Galaxy A15 variant and Android version. A successful CI build alone is not device compatibility proof.
-
-## Acceptance criteria
-
-- No LambdaTest or cloud simulator integration is present.
-- Importing an APK does not invoke Android's host package installer.
-- Closing and reopening PHANTOM SPACE does not require importing or installing the same guest app again.
-- The app library survives an in-place PHANTOM SPACE update signed with the same key.
-- Guest apps are launched via BlackBox virtual package APIs.
-- Unsupported apps fail with a clear explanation; compatibility is never overstated.
-- The UI clearly distinguishes PHANTOM SPACE virtual settings from the physical phone's Android settings.
+The legacy BlackBox source is no longer a build dependency in this diagnostic branch. Legacy source files are retained in Git for rollback and are not loaded by the diagnostic app.
