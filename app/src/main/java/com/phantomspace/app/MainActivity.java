@@ -1,234 +1,210 @@
 package com.phantomspace.app;
 
 import android.app.Activity;
-import android.app.ActivityManager;
-import android.content.Context;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.os.Build;
 import android.os.Bundle;
-import android.os.StatFs;
+import android.os.UserManager;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.Locale;
+import android.widget.Toast;
 
 public class MainActivity extends Activity {
-    private static final int BG = Color.rgb(10, 14, 24);
-    private static final int PANEL = Color.rgb(22, 29, 43);
+    private static final int BG = Color.rgb(9, 13, 23);
+    private static final int PANEL = Color.rgb(21, 29, 43);
     private static final int ACCENT = Color.rgb(91, 190, 255);
-    private static final int WHITE = Color.rgb(240, 245, 252);
-    private static final int MUTED = Color.rgb(151, 164, 184);
-    private LinearLayout content;
-    private String latestReport = "";
+    private static final int WHITE = Color.rgb(239, 245, 252);
+    private static final int MUTED = Color.rgb(157, 170, 190);
+    private static final int REQUEST_PROFILE = 4102;
 
-    @Override public void onCreate(Bundle state) {
+    private DevicePolicyManager dpm;
+    private LinearLayout content;
+    private TextView status;
+
+    @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         render();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        if (content != null) refreshStatus();
+    }
+
     private void render() {
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setPadding(dp(18), dp(22), dp(18), dp(14));
+        shell.setPadding(dp(20), dp(24), dp(20), dp(16));
         shell.setBackgroundColor(BG);
 
-        TextView brand = text("PHANTOM SPACE", 12, ACCENT, true);
-        brand.setLetterSpacing(.14f);
+        TextView brand = text("PHANTOM SPACE", 13, ACCENT, true);
+        brand.setLetterSpacing(.16f);
         shell.addView(brand);
 
-        TextView tagline = text("DEVICE VIRTUALIZATION DIAGNOSTIC", 10, MUTED, true);
-        tagline.setPadding(0, dp(5), 0, dp(16));
-        shell.addView(tagline);
+        TextView subtitle = text("PRIVATE WORK PROFILE", 10, MUTED, true);
+        subtitle.setPadding(0, dp(6), 0, dp(18));
+        shell.addView(subtitle);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(content);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
         setContentView(shell);
-        runDiagnostics();
 
-        Button refresh = button("RUN CHECK AGAIN", true);
-        refresh.setOnClickListener(v -> runDiagnostics());
-        shell.addView(refresh, new LinearLayout.LayoutParams(-1, dp(48)));
-
-        Button share = button("SHARE DIAGNOSTIC REPORT", false);
-        share.setOnClickListener(v -> shareReport());
-        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(-1, dp(46));
-        shareParams.topMargin = dp(8);
-        shell.addView(share, shareParams);
-    }
-
-    private void runDiagnostics() {
-        content.removeAllViews();
-
-        TextView heading = text("Virtualization capability", 25, WHITE, true);
+        TextView heading = text("Your separate space.", 27, WHITE, true);
         content.addView(heading);
-        TextView intro = text("A read-only check of the Android system on this phone. No root, bootloader changes, system writes or network connection are used.", 13, MUTED, false);
-        intro.setPadding(0, dp(7), 0, dp(16));
+        TextView intro = text("Create an Android-managed work profile to keep supported apps and their data separate from your personal profile. Android controls the profile and its app installation process.", 14, MUTED, false);
+        intro.setPadding(0, dp(9), 0, dp(18));
         content.addView(intro);
 
-        PackageManager pm = getPackageManager();
-        boolean feature = pm.hasSystemFeature("android.software.virtualization_framework");
-        AvfResult avf = inspectAvfService();
+        status = text("", 14, WHITE, false);
+        addPanel("PROFILE STATUS", status);
 
-        addPanel("DEVICE", Build.MANUFACTURER + " " + Build.MODEL
-                + "\nDevice code: " + Build.DEVICE
-                + "\nProduct: " + Build.PRODUCT
-                + "\nAndroid: " + Build.VERSION.RELEASE
-                + " (API " + Build.VERSION.SDK_INT + ")");
+        Button setup = button("CREATE PRIVATE WORK PROFILE", true);
+        setup.setOnClickListener(v -> beginProvisioning());
+        addButton(content, setup);
 
-        addPanel("PROCESSOR ABI", join(Build.SUPPORTED_ABIS)
-                + "\n64-bit process: " + (android.os.Process.is64Bit() ? "Yes" : "No"));
+        Button settings = button("OPEN ANDROID PROFILE SETTINGS", false);
+        settings.setOnClickListener(v -> openProfileSettings());
+        addButton(content, settings);
 
-        addPanel("ANDROID VIRTUALIZATION FEATURE",
-                feature ? "DECLARED BY SYSTEM" : "NOT DECLARED BY SYSTEM");
+        Button play = button("OPEN PLAY STORE IN THIS PROFILE", false);
+        play.setOnClickListener(v -> openWorkPlayStore());
+        addButton(content, play);
 
-        addPanel("VIRTUALIZATION MANAGER SERVICE", avf.serviceStatus);
-        addPanel("VM CAPABILITIES", avf.capabilities);
+        addPanel("HOW TO OPEN YOUR PRIVATE APPS",
+                text("After setup, Android adds a Work section to the app launcher. Open apps from that Work section. PHANTOM SPACE must also be opened from Work to launch the Play Store belonging to that profile.", 13, MUTED, false));
 
-        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
-        if (am != null) am.getMemoryInfo(memory);
-        addPanel("MEMORY",
-                "Available to Android: " + formatBytes(memory.availMem)
-                + "\nLow-memory state: " + (memory.lowMemory ? "Yes" : "No")
-                + (Build.VERSION.SDK_INT >= 16 ? "\nTotal reported RAM: " + formatBytes(memory.totalMem) : ""));
+        addPanel("IMPORTANT",
+                text("This is a real Android work profile, not a second Android operating system. App windows are managed by Android and may appear alongside personal apps. Managed Google Play availability depends on valid Android Enterprise provisioning; this app does not create an enterprise account or bypass Google's enrollment requirements.", 12, MUTED, false));
 
-        StatFs storage = new StatFs(getFilesDir().getAbsolutePath());
-        addPanel("APP STORAGE LOCATION",
-                "Available: " + formatBytes(storage.getAvailableBytes())
-                + "\nTotal filesystem: " + formatBytes(storage.getTotalBytes()));
+        refreshStatus();
+    }
 
-        String verdict;
-        if (avf.managerAvailable && avf.nonProtected) {
-            verdict = "AVF manager and non-protected VM capability are visible. This is a positive prerequisite only; it does not prove that a complete Android guest OS can boot or that a normal APK is authorized to create one.";
-        } else if (avf.managerAvailable) {
-            verdict = "An AVF manager was found, but the required general VM capability was not confirmed. A full Android guest is not established.";
+    private void refreshStatus() {
+        boolean managedFeature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        boolean profileOwner = dpm != null && dpm.isProfileOwnerApp(getPackageName());
+        boolean thisIsManagedProfile = false;
+        try {
+            UserManager um = (UserManager) getSystemService(USER_SERVICE);
+            thisIsManagedProfile = um != null && um.isManagedProfile();
+        } catch (Exception ignored) { }
+
+        if (profileOwner || thisIsManagedProfile) {
+            status.setText("ACTIVE — PHANTOM SPACE is running inside the managed profile.");
+        } else if (!managedFeature) {
+            status.setText("UNAVAILABLE — this Android build does not report managed-profile support.");
         } else {
-            verdict = "This Android installation does not expose an accessible AVF manager to this diagnostic app. A genuine local Android VM cannot be built as an ordinary app on the currently exposed system interfaces.";
+            status.setText("NOT SET UP — create the Android work profile to begin.");
         }
-        addPanel("ASSESSMENT", verdict);
-
-        latestReport = buildReport(feature, avf, memory, storage);
-        TextView note = text("Important: a positive feature flag or manager check is not proof of full Android VM support. This diagnostic deliberately does not attempt to start a VM.", 11, MUTED, false);
-        note.setPadding(0, dp(8), 0, dp(16));
-        content.addView(note);
     }
 
-    private AvfResult inspectAvfService() {
-        AvfResult result = new AvfResult();
+    private void beginProvisioning() {
+        if (dpm == null) {
+            toast("Android Device Policy service is unavailable.");
+            return;
+        }
+        if (dpm.isProfileOwnerApp(getPackageName())) {
+            toast("PHANTOM SPACE is already running inside the private profile.");
+            return;
+        }
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS)) {
+            toast("This device does not report Android managed-profile support.");
+            return;
+        }
+        if (!dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)) {
+            toast("Android currently does not allow a new work profile. Check Settings for an existing work profile or device policy.");
+            return;
+        }
+
+        ComponentName admin = new ComponentName(this, PhantomAdminReceiver.class);
+        Intent provisioning = new Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        provisioning.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
+                admin.flattenToString());
+
+        if (provisioning.resolveActivity(getPackageManager()) == null) {
+            toast("Android has no managed-profile setup activity available.");
+            return;
+        }
         try {
-            Class<?> managerClass = Class.forName("android.system.virtualmachine.VirtualMachineManager");
-            Method getSystemService = Context.class.getMethod("getSystemService", Class.class);
-            Object manager = getSystemService.invoke(this, managerClass);
-            if (manager == null) {
-                result.serviceStatus = "API class exists, but manager service is unavailable to this app";
-                result.capabilities = "Not available";
-                return result;
-            }
-
-            result.managerAvailable = true;
-            result.serviceStatus = "Manager returned by Android";
-            Method getCapabilities = managerClass.getMethod("getCapabilities");
-            int capabilities = ((Number) getCapabilities.invoke(manager)).intValue();
-
-            int protectedFlag = readCapabilityFlag(managerClass, "CAPABILITY_PROTECTED_VM");
-            int normalFlag = readCapabilityFlag(managerClass, "CAPABILITY_NON_PROTECTED_VM");
-            result.protectedVm = protectedFlag != 0 && (capabilities & protectedFlag) != 0;
-            result.nonProtected = normalFlag != 0 && (capabilities & normalFlag) != 0;
-            result.capabilities = "Raw value: " + capabilities
-                    + " (0x" + Integer.toHexString(capabilities).toUpperCase(Locale.ROOT) + ")"
-                    + "\nProtected VM: " + yesNo(result.protectedVm)
-                    + "\nNon-protected VM: " + yesNo(result.nonProtected);
-        } catch (ClassNotFoundException e) {
-            result.serviceStatus = "AVF Java manager API class is not present";
-            result.capabilities = "Not available";
-        } catch (SecurityException e) {
-            result.serviceStatus = "Access blocked by Android permissions";
-            result.capabilities = "Not readable by this app";
+            startActivityForResult(provisioning, REQUEST_PROFILE);
         } catch (Exception e) {
-            result.serviceStatus = "Could not access manager: " + e.getClass().getSimpleName();
-            result.capabilities = "Not confirmed";
+            toast("Could not start Android profile setup: " + e.getClass().getSimpleName());
         }
-        return result;
     }
 
-    private int readCapabilityFlag(Class<?> type, String name) {
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PROFILE) {
+            if (resultCode == RESULT_OK) {
+                toast("Android provisioning returned successfully. Open PHANTOM SPACE from the Work section of your launcher.");
+            } else {
+                toast("Profile setup was cancelled or could not complete. No profile was created by this app.");
+            }
+            refreshStatus();
+        }
+    }
+
+    private void openProfileSettings() {
         try {
-            Field field = type.getField(name);
-            return field.getInt(null);
-        } catch (Exception ignored) {
-            return 0;
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        } catch (Exception e) {
+            toast("Android Settings could not be opened.");
         }
     }
 
-    private String buildReport(boolean feature, AvfResult avf,
-                               ActivityManager.MemoryInfo memory, StatFs storage) {
-        return "PHANTOM SPACE — DEVICE DIAGNOSTIC\n"
-                + "Manufacturer: " + Build.MANUFACTURER + "\n"
-                + "Model: " + Build.MODEL + "\n"
-                + "Device: " + Build.DEVICE + "\n"
-                + "Product: " + Build.PRODUCT + "\n"
-                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
-                + "ABIs: " + join(Build.SUPPORTED_ABIS) + "\n"
-                + "64-bit process: " + android.os.Process.is64Bit() + "\n"
-                + "AVF feature declared: " + feature + "\n"
-                + "AVF manager: " + avf.serviceStatus + "\n"
-                + "AVF capabilities: " + avf.capabilities.replace("\n", "; ") + "\n"
-                + "Available RAM: " + formatBytes(memory.availMem) + "\n"
-                + "Total RAM: " + formatBytes(memory.totalMem) + "\n"
-                + "Available app filesystem: " + formatBytes(storage.getAvailableBytes()) + "\n"
-                + "No VM was started. No system settings were changed.\n";
+    private void openWorkPlayStore() {
+        if (dpm == null || !dpm.isProfileOwnerApp(getPackageName())) {
+            toast("Open PHANTOM SPACE from the Work section first. This prevents opening your personal Play Store by mistake.");
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage("com.android.vending");
+        if (launch == null) {
+            toast("Play Store is not installed or enabled in this work profile. Managed Play requires supported enterprise provisioning.");
+            return;
+        }
+        try {
+            startActivity(launch);
+        } catch (Exception e) {
+            toast("The work-profile Play Store could not be opened.");
+        }
     }
 
-    private void shareReport() {
-        Intent intent = new Intent(Intent.ACTION_SEND);
-        intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_SUBJECT, "PHANTOM SPACE device diagnostic");
-        intent.putExtra(Intent.EXTRA_TEXT, latestReport);
-        startActivity(Intent.createChooser(intent, "Share diagnostic report"));
-    }
-
-    private void addPanel(String title, String value) {
+    private void addPanel(String title, TextView body) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        panel.setPadding(dp(15), dp(13), dp(15), dp(13));
         panel.setBackgroundColor(PANEL);
-
         TextView label = text(title, 10, ACCENT, true);
         label.setLetterSpacing(.08f);
         panel.addView(label);
-
-        TextView detail = text(value, 13, WHITE, false);
-        detail.setPadding(0, dp(6), 0, 0);
-        panel.addView(detail);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(9);
-        content.addView(panel, params);
+        body.setPadding(0, dp(7), 0, 0);
+        panel.addView(body);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(11);
+        content.addView(panel, p);
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
-        view.setGravity(Gravity.START);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return view;
+    private void addPanel(String title, TextView body, boolean unused) {
+        addPanel(title, body);
+    }
+
+    private void addButton(LinearLayout parent, Button button) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(50));
+        p.bottomMargin = dp(9);
+        parent.addView(button, p);
     }
 
     private Button button(String label, boolean primary) {
@@ -236,45 +212,27 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextColor(WHITE);
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary ? Color.rgb(31, 105, 160) : PANEL));
+        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                primary ? Color.rgb(28, 105, 163) : PANEL));
         return b;
+    }
+
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(value);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        t.setGravity(Gravity.START);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
     }
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private static String formatBytes(long bytes) {
-        if (bytes < 1024L) return bytes + " B";
-        double value = bytes;
-        String[] units = {"B", "KB", "MB", "GB", "TB"};
-        int index = 0;
-        while (value >= 1024 && index < units.length - 1) {
-            value /= 1024;
-            index++;
-        }
-        return String.format(Locale.US, "%.2f %s", value, units[index]);
-    }
-
-    private static String join(String[] values) {
-        if (values == null || values.length == 0) return "Unknown";
-        StringBuilder result = new StringBuilder();
-        for (String value : values) {
-            if (result.length() > 0) result.append(", ");
-            result.append(value);
-        }
-        return result.toString();
-    }
-
-    private static String yesNo(boolean value) {
-        return value ? "Yes" : "No";
-    }
-
-    private static class AvfResult {
-        String serviceStatus = "Not checked";
-        String capabilities = "Not checked";
-        boolean managerAvailable;
-        boolean protectedVm;
-        boolean nonProtected;
+    private void toast(String message) {
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 }
