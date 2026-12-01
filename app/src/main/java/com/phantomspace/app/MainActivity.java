@@ -1,6 +1,7 @@
 package com.phantomspace.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Intent;
@@ -125,7 +126,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (!dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)) {
-            toast("Android currently does not allow a new work profile. Check Settings for an existing work profile or device policy.");
+            showProvisioningDiagnostics();
             return;
         }
 
@@ -155,6 +156,37 @@ public class MainActivity extends Activity {
             }
             refreshStatus();
         }
+    }
+
+
+    private void showProvisioningDiagnostics() {
+        UserManager um = (UserManager) getSystemService(USER_SERVICE);
+        boolean allowed = dpm != null && dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        boolean managedFeature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        boolean noAddManaged = false;
+        boolean noAddUser = false;
+        boolean noAddPrivate = false;
+        boolean managedProfile = false;
+        if (um != null) {
+            noAddManaged = um.hasUserRestriction(UserManager.DISALLOW_ADD_MANAGED_PROFILE);
+            noAddUser = um.hasUserRestriction(UserManager.DISALLOW_ADD_USER);
+            managedProfile = um.isManagedProfile();
+            if (android.os.Build.VERSION.SDK_INT >= 35) {
+                noAddPrivate = um.hasUserRestriction(UserManager.DISALLOW_ADD_PRIVATE_PROFILE);
+            }
+        }
+        ComponentName admin = new ComponentName(this, PhantomAdminReceiver.class);
+        boolean adminActive = dpm != null && dpm.isAdminActive(admin);
+        String report = "Provisioning allowed: " + allowed
+                + "\nManaged-user feature: " + managedFeature
+                + "\nThis app is active device admin: " + adminActive
+                + "\nAlready a managed profile: " + managedProfile
+                + "\nRestriction no_add_managed_profile: " + noAddManaged
+                + "\nRestriction no_add_user: " + noAddUser
+                + "\nRestriction no_add_private_profile: " + noAddPrivate
+                + "\n\nThese checks show restrictions visible to this app. Samsung or system provisioning policy may impose additional limits.";
+        new AlertDialog.Builder(this).setTitle("Work profile diagnostics")
+                .setMessage(report).setPositiveButton("OK", null).show();
     }
 
     private void openProfileSettings() {
