@@ -24,6 +24,7 @@
 
         <receiver
             android:name="com.phantomspace.app.PhantomAdminReceiver"
+            android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:description="@string/admin_description"
             android:exported="true"
             android:label="PHANTOM SPACE">
