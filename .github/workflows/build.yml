@@ -1,8 +1,8 @@
-name: PHANTOM SPACE AVF Diagnostic Build
+name: PHANTOM SPACE Work Profile Build
 
 on:
   push:
-    branches: [main, independent-local-environment]
+    branches: [work-profile-companion]
   workflow_dispatch:
 
 permissions:
@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build PHANTOM SPACE diagnostic APK
+    name: Build PHANTOM SPACE Work Profile APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -32,13 +32,13 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      - name: Build diagnostic APK
+      - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace
 
-      - name: Upload diagnostic APK
+      - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Phantom-Space-AVF-Diagnostic-debug
+          name: PHANTOM-SPACE-Work-Profile-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
