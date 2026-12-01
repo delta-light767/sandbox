@@ -1,482 +1,280 @@
 package com.phantomspace.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.ActivityManager;
+import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.StatFs;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
-
-import top.niunaijun.blackbox.BlackBoxCore;
-import top.niunaijun.blackbox.entity.pm.InstallResult;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
-    private static final int PICK_APK = 410;
     private static final int BG = Color.rgb(10, 14, 24);
     private static final int PANEL = Color.rgb(22, 29, 43);
     private static final int ACCENT = Color.rgb(91, 190, 255);
     private static final int WHITE = Color.rgb(240, 245, 252);
     private static final int MUTED = Color.rgb(151, 164, 184);
-
-    private final ArrayList<ApkEntry> imported = new ArrayList<>();
-    private final Set<String> busyPackages = new HashSet<>();
-    private SharedPreferences prefs;
-    private LinearLayout list;
-    private TextView summary;
-    private boolean restoreStarted;
-    private int currentPage = 0;
-    private LinearLayout pageContent;
-
-    private static class ApkEntry {
-        String label;
-        String packageName;
-        String uri;
-        ApkEntry(String label, String packageName, String uri) {
-            this.label = label;
-            this.packageName = packageName;
-            this.uri = uri;
-        }
-    }
+    private LinearLayout content;
+    private String latestReport = "";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("phantom_virtual_library", MODE_PRIVATE);
-        loadLibrary();
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         render();
     }
 
-    @Override protected void onResume() {
-        super.onResume();
-        if (!restoreStarted) {
-            restoreStarted = true;
-            restoreMissingApps();
-        } else {
-            refreshList();
-        }
-    }
-
     private void render() {
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
-
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(BG);
         shell.setPadding(dp(18), dp(22), dp(18), dp(14));
+        shell.setBackgroundColor(BG);
 
         TextView brand = text("PHANTOM SPACE", 12, ACCENT, true);
         brand.setLetterSpacing(.14f);
         shell.addView(brand);
 
-        TextView tagline = text("YOUR LOCAL VIRTUAL SPACE", 10, MUTED, true);
-        tagline.setPadding(0, dp(4), 0, dp(16));
+        TextView tagline = text("DEVICE VIRTUALIZATION DIAGNOSTIC", 10, MUTED, true);
+        tagline.setPadding(0, dp(5), 0, dp(16));
         shell.addView(tagline);
 
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] labels = {"HOME", "MY APPS", "SPACE INFO"};
-        for (int i = 0; i < labels.length; i++) {
-            final int page = i;
-            Button tab = button(labels[i], currentPage == i);
-            tab.setOnClickListener(v -> {
-                currentPage = page;
-                renderPage();
-            });
-            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-            if (i > 0) tabParams.leftMargin = dp(6);
-            tabs.addView(tab, tabParams);
-        }
-        shell.addView(tabs);
-
-        pageContent = new LinearLayout(this);
-        pageContent.setOrientation(LinearLayout.VERTICAL);
-        pageContent.setPadding(0, dp(18), 0, dp(12));
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.addView(pageContent);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         setContentView(shell);
-        renderPage();
+        runDiagnostics();
+
+        Button refresh = button("RUN CHECK AGAIN", true);
+        refresh.setOnClickListener(v -> runDiagnostics());
+        shell.addView(refresh, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        Button share = button("SHARE DIAGNOSTIC REPORT", false);
+        share.setOnClickListener(v -> shareReport());
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(-1, dp(46));
+        shareParams.topMargin = dp(8);
+        shell.addView(share, shareParams);
     }
 
-    private void renderPage() {
-        if (pageContent == null) return;
-        pageContent.removeAllViews();
-        list = null;
-        summary = null;
+    private void runDiagnostics() {
+        content.removeAllViews();
 
-        if (currentPage == 0) {
-            TextView heading = text("Your private space", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView description = text("A local app container managed entirely from PHANTOM SPACE.", 13, MUTED, false);
-            description.setPadding(0, dp(5), 0, dp(18));
-            pageContent.addView(description);
+        TextView heading = text("Virtualization capability", 25, WHITE, true);
+        content.addView(heading);
+        TextView intro = text("A read-only check of the Android system on this phone. No root, bootloader changes, system writes or network connection are used.", 13, MUTED, false);
+        intro.setPadding(0, dp(7), 0, dp(16));
+        content.addView(intro);
 
-            int ready = 0;
-            for (ApkEntry entry : imported) if (isVirtualInstalled(entry.packageName)) ready++;
-            addInfoPanel("VIRTUAL LIBRARY", imported.size() + " saved app(s)  •  " + ready + " ready");
-            Button openLibrary = button("VIEW MY APPS", true);
-            openLibrary.setOnClickListener(v -> { currentPage = 1; render(); });
-            pageContent.addView(openLibrary, new LinearLayout.LayoutParams(-1, dp(48)));
+        PackageManager pm = getPackageManager();
+        boolean feature = pm.hasSystemFeature("android.software.virtualization_framework");
+        AvfResult avf = inspectAvfService();
 
-            Button importButton = button("+  IMPORT APK", false);
-            importButton.setOnClickListener(v -> pickApk());
-            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(-1, dp(48));
-            importParams.topMargin = dp(9);
-            pageContent.addView(importButton, importParams);
+        addPanel("DEVICE", Build.MANUFACTURER + " " + Build.MODEL
+                + "\nDevice code: " + Build.DEVICE
+                + "\nProduct: " + Build.PRODUCT
+                + "\nAndroid: " + Build.VERSION.RELEASE
+                + " (API " + Build.VERSION.SDK_INT + ")");
 
-            TextView localNote = text("Your imported APK copies and library records are stored in PHANTOM SPACE's private app storage. Guest apps are installed through the embedded virtual runtime, not Android's normal app installer.", 12, MUTED, false);
-            localNote.setPadding(0, dp(18), 0, 0);
-            pageContent.addView(localNote);
-        } else if (currentPage == 1) {
-            TextView heading = text("My apps", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView subtitle = text("Import once. Keep your saved library between sessions.", 12, MUTED, false);
-            subtitle.setPadding(0, dp(4), 0, dp(15));
-            pageContent.addView(subtitle);
+        addPanel("PROCESSOR ABI", join(Build.SUPPORTED_ABIS)
+                + "\n64-bit process: " + (android.os.Process.is64Bit() ? "Yes" : "No"));
 
-            Button importButton = button("+  IMPORT APK", true);
-            importButton.setOnClickListener(v -> pickApk());
-            pageContent.addView(importButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        addPanel("ANDROID VIRTUALIZATION FEATURE",
+                feature ? "DECLARED BY SYSTEM" : "NOT DECLARED BY SYSTEM");
 
-            summary = text("", 12, MUTED, false);
-            summary.setPadding(0, dp(16), 0, dp(10));
-            pageContent.addView(summary);
-            list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            pageContent.addView(list);
-            refreshList();
+        addPanel("VIRTUALIZATION MANAGER SERVICE", avf.serviceStatus);
+        addPanel("VM CAPABILITIES", avf.capabilities);
+
+        ActivityManager am = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        if (am != null) am.getMemoryInfo(memory);
+        addPanel("MEMORY",
+                "Available to Android: " + formatBytes(memory.availMem)
+                + "\nLow-memory state: " + (memory.lowMemory ? "Yes" : "No")
+                + (Build.VERSION.SDK_INT >= 16 ? "\nTotal reported RAM: " + formatBytes(memory.totalMem) : ""));
+
+        StatFs storage = new StatFs(getFilesDir().getAbsolutePath());
+        addPanel("APP STORAGE LOCATION",
+                "Available: " + formatBytes(storage.getAvailableBytes())
+                + "\nTotal filesystem: " + formatBytes(storage.getTotalBytes()));
+
+        String verdict;
+        if (avf.managerAvailable && avf.nonProtected) {
+            verdict = "AVF manager and non-protected VM capability are visible. This is a positive prerequisite only; it does not prove that a complete Android guest OS can boot or that a normal APK is authorized to create one.";
+        } else if (avf.managerAvailable) {
+            verdict = "An AVF manager was found, but the required general VM capability was not confirmed. A full Android guest is not established.";
         } else {
-            TextView heading = text("Space information", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView subtitle = text("Local environment status and storage details.", 12, MUTED, false);
-            subtitle.setPadding(0, dp(4), 0, dp(16));
-            pageContent.addView(subtitle);
+            verdict = "This Android installation does not expose an accessible AVF manager to this diagnostic app. A genuine local Android VM cannot be built as an ordinary app on the currently exposed system interfaces.";
+        }
+        addPanel("ASSESSMENT", verdict);
 
-            addInfoPanel("RUNTIME", "Embedded BlackBox application virtualization");
-            addInfoPanel("STORAGE", "PHANTOM SPACE private app storage");
-            addInfoPanel("SAVED APK LIBRARY", imported.size() + " app(s)");
-            addInfoPanel("NETWORK SIMULATOR", "Not connected — local-only design");
+        latestReport = buildReport(feature, avf, memory, storage);
+        TextView note = text("Important: a positive feature flag or manager check is not proof of full Android VM support. This diagnostic deliberately does not attempt to start a VM.", 11, MUTED, false);
+        note.setPadding(0, dp(8), 0, dp(16));
+        content.addView(note);
+    }
 
-            TextView limitation = text("Isolation boundary: this build uses application-level virtualization, not a separate Android operating system or guest kernel. Some apps and games may not work if they require unsupported Google services, Play Integrity, DRM, split APKs, special hardware or system components.", 12, MUTED, false);
-            limitation.setPadding(0, dp(8), 0, dp(14));
-            pageContent.addView(limitation);
+    private AvfResult inspectAvfService() {
+        AvfResult result = new AvfResult();
+        try {
+            Class<?> managerClass = Class.forName("android.system.virtualmachine.VirtualMachineManager");
+            Method getSystemService = Context.class.getMethod("getSystemService", Class.class);
+            Object manager = getSystemService.invoke(this, managerClass);
+            if (manager == null) {
+                result.serviceStatus = "API class exists, but manager service is unavailable to this app";
+                result.capabilities = "Not available";
+                return result;
+            }
 
-            TextView persistence = text("Persistence: installed guest apps and their virtual data are intended to remain when PHANTOM SPACE is closed or updated in place. Uninstalling PHANTOM SPACE or clearing its app data deletes its private virtual environment.", 12, MUTED, false);
-            pageContent.addView(persistence);
+            result.managerAvailable = true;
+            result.serviceStatus = "Manager returned by Android";
+            Method getCapabilities = managerClass.getMethod("getCapabilities");
+            int capabilities = ((Number) getCapabilities.invoke(manager)).intValue();
+
+            int protectedFlag = readCapabilityFlag(managerClass, "CAPABILITY_PROTECTED_VM");
+            int normalFlag = readCapabilityFlag(managerClass, "CAPABILITY_NON_PROTECTED_VM");
+            result.protectedVm = protectedFlag != 0 && (capabilities & protectedFlag) != 0;
+            result.nonProtected = normalFlag != 0 && (capabilities & normalFlag) != 0;
+            result.capabilities = "Raw value: " + capabilities
+                    + " (0x" + Integer.toHexString(capabilities).toUpperCase(Locale.ROOT) + ")"
+                    + "\nProtected VM: " + yesNo(result.protectedVm)
+                    + "\nNon-protected VM: " + yesNo(result.nonProtected);
+        } catch (ClassNotFoundException e) {
+            result.serviceStatus = "AVF Java manager API class is not present";
+            result.capabilities = "Not available";
+        } catch (SecurityException e) {
+            result.serviceStatus = "Access blocked by Android permissions";
+            result.capabilities = "Not readable by this app";
+        } catch (Exception e) {
+            result.serviceStatus = "Could not access manager: " + e.getClass().getSimpleName();
+            result.capabilities = "Not confirmed";
+        }
+        return result;
+    }
+
+    private int readCapabilityFlag(Class<?> type, String name) {
+        try {
+            Field field = type.getField(name);
+            return field.getInt(null);
+        } catch (Exception ignored) {
+            return 0;
         }
     }
 
-    private void addInfoPanel(String title, String value) {
+    private String buildReport(boolean feature, AvfResult avf,
+                               ActivityManager.MemoryInfo memory, StatFs storage) {
+        return "PHANTOM SPACE — DEVICE DIAGNOSTIC\n"
+                + "Manufacturer: " + Build.MANUFACTURER + "\n"
+                + "Model: " + Build.MODEL + "\n"
+                + "Device: " + Build.DEVICE + "\n"
+                + "Product: " + Build.PRODUCT + "\n"
+                + "Android: " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + "ABIs: " + join(Build.SUPPORTED_ABIS) + "\n"
+                + "64-bit process: " + android.os.Process.is64Bit() + "\n"
+                + "AVF feature declared: " + feature + "\n"
+                + "AVF manager: " + avf.serviceStatus + "\n"
+                + "AVF capabilities: " + avf.capabilities.replace("\n", "; ") + "\n"
+                + "Available RAM: " + formatBytes(memory.availMem) + "\n"
+                + "Total RAM: " + formatBytes(memory.totalMem) + "\n"
+                + "Available app filesystem: " + formatBytes(storage.getAvailableBytes()) + "\n"
+                + "No VM was started. No system settings were changed.\n";
+    }
+
+    private void shareReport() {
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_SUBJECT, "PHANTOM SPACE device diagnostic");
+        intent.putExtra(Intent.EXTRA_TEXT, latestReport);
+        startActivity(Intent.createChooser(intent, "Share diagnostic report"));
+    }
+
+    private void addPanel(String title, String value) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(14), dp(12), dp(14), dp(12));
         panel.setBackgroundColor(PANEL);
+
         TextView label = text(title, 10, ACCENT, true);
         label.setLetterSpacing(.08f);
         panel.addView(label);
+
         TextView detail = text(value, 13, WHITE, false);
-        detail.setPadding(0, dp(5), 0, 0);
+        detail.setPadding(0, dp(6), 0, 0);
         panel.addView(detail);
+
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.bottomMargin = dp(9);
-        pageContent.addView(panel, params);
+        content.addView(panel, params);
     }
 
-    private void refreshList() {
-        if (currentPage == 0) {
-            renderPage();
-            return;
-        }
-        if (list == null || summary == null) return;
-        list.removeAllViews();
-        int installed = 0;
-        for (ApkEntry entry : imported) {
-            if (isVirtualInstalled(entry.packageName)) installed++;
-            addAppCard(entry);
-        }
-        summary.setText(imported.size() + " app" + (imported.size() == 1 ? "" : "s")
-                + "  •  " + installed + " ready");
-        if (imported.isEmpty()) {
-            TextView empty = text("No apps yet", 18, WHITE, true);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(38), 0, dp(8));
-            list.addView(empty);
-            TextView hint = text("Tap IMPORT APK to add your first app.", 12, MUTED, false);
-            hint.setGravity(Gravity.CENTER);
-            list.addView(hint);
-        }
-    }
-
-    private void addAppCard(ApkEntry entry) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(15), dp(13));
-        card.setBackgroundColor(PANEL);
-
-        TextView name = text(entry.label, 16, WHITE, true);
-        card.addView(name);
-
-        boolean installed = isVirtualInstalled(entry.packageName);
-        boolean busy = busyPackages.contains(entry.packageName);
-        String state = busy ? "SETTING UP…" : installed ? "READY" : "NOT INSTALLED — RESTORING";
-        TextView status = text(state, 10, installed ? ACCENT : MUTED, true);
-        status.setPadding(0, dp(5), 0, dp(12));
-        card.addView(status);
-
-        LinearLayout actions = new LinearLayout(this);
-        Button open = button(busy ? "PLEASE WAIT" : installed ? "OPEN" : "RETRY", true);
-        open.setEnabled(!busy);
-        open.setOnClickListener(v -> {
-            if (isVirtualInstalled(entry.packageName)) launchVirtualApp(entry.packageName);
-            else installEntry(entry, false);
-        });
-        Button remove = button("REMOVE", false);
-        remove.setOnClickListener(v -> confirmRemove(entry));
-        actions.addView(open, new LinearLayout.LayoutParams(0, dp(44), 1));
-        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(0, dp(44), 1);
-        removeParams.leftMargin = dp(8);
-        actions.addView(remove, removeParams);
-        card.addView(actions);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(10);
-        list.addView(card, params);
-    }
-
-    private void pickApk() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivityForResult(intent, PICK_APK); }
-        catch (Exception e) { toast("File picker is unavailable."); }
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != PICK_APK || result != RESULT_OK || data == null || data.getData() == null) return;
-
-        File apk = null;
-        try {
-            File dir = new File(getFilesDir(), "imports");
-            if (!dir.exists() && !dir.mkdirs()) throw new Exception("Cannot create private APK storage.");
-
-            apk = new File(dir, "app_" + System.currentTimeMillis() + ".apk");
-            try (InputStream in = getContentResolver().openInputStream(data.getData());
-                 FileOutputStream out = new FileOutputStream(apk)) {
-                if (in == null) throw new Exception("Cannot read the selected file.");
-                byte[] buffer = new byte[16384];
-                int n;
-                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            }
-
-            PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-            if (info == null || info.applicationInfo == null) throw new Exception("This is not a readable single APK. XAPK/APKM or split bundles are not supported yet.");
-            info.applicationInfo.sourceDir = apk.getAbsolutePath();
-            info.applicationInfo.publicSourceDir = apk.getAbsolutePath();
-            String label = getPackageManager().getApplicationLabel(info.applicationInfo).toString();
-
-            // Replace an older library entry for the same package, but keep its virtual installation if possible.
-            for (int i = imported.size() - 1; i >= 0; i--) {
-                ApkEntry old = imported.get(i);
-                if (old.packageName.equals(info.packageName)) {
-                    File oldFile = getApkFile(old);
-                    if (oldFile != null) oldFile.delete();
-                    imported.remove(i);
-                }
-            }
-
-            ApkEntry entry = new ApkEntry(label, info.packageName, Uri.fromFile(apk).toString());
-            imported.add(entry);
-            saveLibrary();
-            refreshList();
-            installEntry(entry, false);
-        } catch (Exception e) {
-            if (apk != null) apk.delete();
-            new AlertDialog.Builder(this).setTitle("Could not import APK")
-                    .setMessage(e.getMessage() == null ? "The file could not be imported." : e.getMessage())
-                    .setPositiveButton("OK", null).show();
-        }
-    }
-
-    // The APK stays in files/imports. If the virtual package database ever loses an entry,
-    // restore it automatically at app startup instead of asking the user to import/install again.
-    private void restoreMissingApps() {
-        new Thread(() -> {
-            for (ApkEntry entry : new ArrayList<>(imported)) {
-                if (!isVirtualInstalled(entry.packageName)) {
-                    File apk = getApkFile(entry);
-                    if (apk != null && apk.isFile()) installEntry(entry, true);
-                }
-            }
-            runOnUiThread(this::refreshList);
-        }).start();
-    }
-
-    private void installEntry(ApkEntry entry, boolean automatic) {
-        File apk = getApkFile(entry);
-        if (apk == null || !apk.isFile()) {
-            if (!automatic) toast("The saved APK is missing. Import it again.");
-            return;
-        }
-        synchronized (busyPackages) {
-            if (busyPackages.contains(entry.packageName)) return;
-            busyPackages.add(entry.packageName);
-        }
-        runOnUiThread(this::refreshList);
-
-        new Thread(() -> {
-            String failure = null;
-            try {
-                InstallResult result = BlackBoxCore.get().installPackageAsUser(apk, 0);
-                if (result == null) failure = "The virtual runtime returned no installation result.";
-                else if (!result.success) failure = result.msg == null ? "The virtual runtime rejected this APK." : result.msg;
-                else if (!BlackBoxCore.get().isInstalled(entry.packageName, 0))
-                    failure = "The runtime reported success, but the package is not present afterwards.";
-            } catch (Throwable error) {
-                failure = error.getClass().getSimpleName() + ": " + error.getMessage();
-            }
-            final String message = failure;
-            synchronized (busyPackages) { busyPackages.remove(entry.packageName); }
-            runOnUiThread(() -> {
-                refreshList();
-                if (message != null && !automatic) {
-                    new AlertDialog.Builder(this).setTitle("This app could not run here")
-                            .setMessage(message + "\n\nThe APK remains saved in your library. Some apps require split APKs, Google Play services, native features or newer runtime support.")
-                            .setPositiveButton("OK", null).show();
-                } else if (message == null && !automatic) {
-                    toast(entry.label + " is ready.");
-                }
-            });
-        }).start();
-    }
-
-    private void launchVirtualApp(String packageName) {
-        try {
-            Intent launch = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(packageName, 0);
-            if (launch == null) {
-                toast("No launchable screen was found for this app.");
-                return;
-            }
-            BlackBoxCore.get().startActivity(launch, 0);
-        } catch (Throwable error) {
-            new AlertDialog.Builder(this).setTitle("Could not open app")
-                    .setMessage(error.getClass().getSimpleName() + ": " + error.getMessage())
-                    .setPositiveButton("OK", null).show();
-        }
-    }
-
-    private void confirmRemove(ApkEntry entry) {
-        new AlertDialog.Builder(this).setTitle("Remove " + entry.label + "?")
-                .setMessage("This removes its virtual installation and the saved APK from PHANTOM SPACE.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("REMOVE", (dialog, which) -> removeEntry(entry)).show();
-    }
-
-    private void removeEntry(ApkEntry entry) {
-        try {
-            if (isVirtualInstalled(entry.packageName))
-                BlackBoxCore.get().uninstallPackageAsUser(entry.packageName, 0);
-        } catch (Throwable ignored) { }
-        File apk = getApkFile(entry);
-        if (apk != null) apk.delete();
-        imported.remove(entry);
-        saveLibrary();
-        refreshList();
-    }
-
-    private File getApkFile(ApkEntry entry) {
-        if (entry == null || entry.uri == null) return null;
-        String filename = Uri.parse(entry.uri).getLastPathSegment();
-        if (filename == null || filename.contains("/") || filename.contains("\\")) return null;
-        return new File(new File(getFilesDir(), "imports"), filename);
-    }
-
-    private boolean isVirtualInstalled(String packageName) {
-        if (packageName == null || packageName.isEmpty()) return false;
-        try { return BlackBoxCore.get().isInstalled(packageName, 0); }
-        catch (Throwable ignored) { return false; }
-    }
-
-    private void loadLibrary() {
-        imported.clear();
-        try {
-            JSONArray array = new JSONArray(prefs.getString("items", "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                String uri = item.optString("uri", "");
-                String filename = uri.isEmpty() ? null : Uri.parse(uri).getLastPathSegment();
-                File apk = filename == null ? null : new File(new File(getFilesDir(), "imports"), filename);
-                if (apk != null && apk.isFile()) {
-                    imported.add(new ApkEntry(item.optString("label", "App"),
-                            item.optString("package", ""), uri));
-                }
-            }
-        } catch (Exception ignored) { }
-    }
-
-    private void saveLibrary() {
-        JSONArray array = new JSONArray();
-        try {
-            for (ApkEntry entry : imported) {
-                JSONObject item = new JSONObject();
-                item.put("label", entry.label);
-                item.put("package", entry.packageName);
-                item.put("uri", entry.uri);
-                array.put(item);
-            }
-            prefs.edit().putString("items", array.toString()).commit();
-        } catch (Exception ignored) { }
+    private TextView text(String value, int size, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setGravity(Gravity.START);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
     }
 
     private Button button(String label, boolean primary) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextSize(11);
         b.setAllCaps(false);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(primary ? Color.rgb(7, 18, 29) : WHITE);
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary ? ACCENT : Color.rgb(53, 64, 82)));
+        b.setTextColor(WHITE);
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary ? Color.rgb(31, 105, 160) : PANEL));
         return b;
     }
 
-    private TextView text(String value, int size, int color, boolean bold) {
-        TextView t = new TextView(this);
-        t.setText(value);
-        t.setTextSize(size);
-        t.setTextColor(color);
-        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        return t;
-    }
-
     private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
-    private void toast(String message) {
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    private static String formatBytes(long bytes) {
+        if (bytes < 1024L) return bytes + " B";
+        double value = bytes;
+        String[] units = {"B", "KB", "MB", "GB", "TB"};
+        int index = 0;
+        while (value >= 1024 && index < units.length - 1) {
+            value /= 1024;
+            index++;
+        }
+        return String.format(Locale.US, "%.2f %s", value, units[index]);
+    }
+
+    private static String join(String[] values) {
+        if (values == null || values.length == 0) return "Unknown";
+        StringBuilder result = new StringBuilder();
+        for (String value : values) {
+            if (result.length() > 0) result.append(", ");
+            result.append(value);
+        }
+        return result.toString();
+    }
+
+    private static String yesNo(boolean value) {
+        return value ? "Yes" : "No";
+    }
+
+    private static class AvfResult {
+        String serviceStatus = "Not checked";
+        String capabilities = "Not checked";
+        boolean managerAvailable;
+        boolean protectedVm;
+        boolean nonProtected;
     }
 }
