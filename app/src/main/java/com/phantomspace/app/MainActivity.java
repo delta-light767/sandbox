@@ -2,13 +2,15 @@ package com.phantomspace.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.admin.DevicePolicyManager;
+import android.content.ComponentName;
 import android.content.Intent;
-import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.Bundle;
+import android.os.UserManager;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -16,51 +18,21 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.Set;
-
-import top.niunaijun.blackbox.BlackBoxCore;
-import top.niunaijun.blackbox.entity.pm.InstallResult;
-
 public class MainActivity extends Activity {
-    private static final int PICK_APK = 410;
-    private static final int BG = Color.rgb(10, 14, 24);
-    private static final int PANEL = Color.rgb(22, 29, 43);
+    private static final int BG = Color.rgb(9, 13, 23);
+    private static final int PANEL = Color.rgb(21, 29, 43);
     private static final int ACCENT = Color.rgb(91, 190, 255);
-    private static final int WHITE = Color.rgb(240, 245, 252);
-    private static final int MUTED = Color.rgb(151, 164, 184);
+    private static final int WHITE = Color.rgb(239, 245, 252);
+    private static final int MUTED = Color.rgb(157, 170, 190);
+    private static final int REQUEST_PROFILE = 4102;
 
-    private final ArrayList<ApkEntry> imported = new ArrayList<>();
-    private final Set<String> busyPackages = new HashSet<>();
-    private SharedPreferences prefs;
-    private LinearLayout list;
-    private TextView summary;
-    private boolean restoreStarted;
-    private int currentPage = 0;
-    private LinearLayout pageContent;
+    private DevicePolicyManager dpm;
+    private LinearLayout content;
+    private TextView status;
 
-    private static class ApkEntry {
-        String label;
-        String packageName;
-        String uri;
-        ApkEntry(String label, String packageName, String uri) {
-            this.label = label;
-            this.packageName = packageName;
-            this.uri = uri;
-        }
-    }
-
-    @Override public void onCreate(Bundle state) {
+    @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        prefs = getSharedPreferences("phantom_virtual_library", MODE_PRIVATE);
-        loadLibrary();
+        dpm = (DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(BG);
         render();
@@ -68,398 +40,213 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (!restoreStarted) {
-            restoreStarted = true;
-            restoreMissingApps();
-        } else {
-            refreshList();
-        }
+        if (content != null) refreshStatus();
     }
 
     private void render() {
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(BG);
-
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(dp(20), dp(24), dp(20), dp(16));
         shell.setBackgroundColor(BG);
-        shell.setPadding(dp(18), dp(22), dp(18), dp(14));
 
-        TextView brand = text("PHANTOM SPACE", 12, ACCENT, true);
-        brand.setLetterSpacing(.14f);
+        TextView brand = text("PHANTOM SPACE", 13, ACCENT, true);
+        brand.setLetterSpacing(.16f);
         shell.addView(brand);
 
-        TextView tagline = text("YOUR LOCAL VIRTUAL SPACE", 10, MUTED, true);
-        tagline.setPadding(0, dp(4), 0, dp(16));
-        shell.addView(tagline);
+        TextView subtitle = text("PRIVATE WORK PROFILE", 10, MUTED, true);
+        subtitle.setPadding(0, dp(6), 0, dp(18));
+        shell.addView(subtitle);
 
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setOrientation(LinearLayout.HORIZONTAL);
-        String[] labels = {"HOME", "MY APPS", "SPACE INFO"};
-        for (int i = 0; i < labels.length; i++) {
-            final int page = i;
-            Button tab = button(labels[i], currentPage == i);
-            tab.setOnClickListener(v -> {
-                currentPage = page;
-                renderPage();
-            });
-            LinearLayout.LayoutParams tabParams = new LinearLayout.LayoutParams(0, dp(42), 1);
-            if (i > 0) tabParams.leftMargin = dp(6);
-            tabs.addView(tab, tabParams);
-        }
-        shell.addView(tabs);
-
-        pageContent = new LinearLayout(this);
-        pageContent.setOrientation(LinearLayout.VERTICAL);
-        pageContent.setPadding(0, dp(18), 0, dp(12));
         ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(pageContent);
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(content);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
         setContentView(shell);
-        renderPage();
+
+        TextView heading = text("Your separate space.", 27, WHITE, true);
+        content.addView(heading);
+        TextView intro = text("Create an Android-managed work profile to keep supported apps and their data separate from your personal profile. Android controls the profile and its app installation process.", 14, MUTED, false);
+        intro.setPadding(0, dp(9), 0, dp(18));
+        content.addView(intro);
+
+        status = text("", 14, WHITE, false);
+        addPanel("PROFILE STATUS", status);
+
+        Button setup = button("CREATE PRIVATE WORK PROFILE", true);
+        setup.setOnClickListener(v -> beginProvisioning());
+        addButton(content, setup);
+
+        Button settings = button("OPEN ANDROID PROFILE SETTINGS", false);
+        settings.setOnClickListener(v -> openProfileSettings());
+        addButton(content, settings);
+
+        Button play = button("OPEN PLAY STORE IN THIS PROFILE", false);
+        play.setOnClickListener(v -> openWorkPlayStore());
+        addButton(content, play);
+
+        addPanel("HOW TO OPEN YOUR PRIVATE APPS",
+                text("After setup, Android adds a Work section to the app launcher. Open apps from that Work section. PHANTOM SPACE must also be opened from Work to launch the Play Store belonging to that profile.", 13, MUTED, false));
+
+        addPanel("IMPORTANT",
+                text("This is a real Android work profile, not a second Android operating system. App windows are managed by Android and may appear alongside personal apps. Managed Google Play availability depends on valid Android Enterprise provisioning; this app does not create an enterprise account or bypass Google's enrollment requirements.", 12, MUTED, false));
+
+        refreshStatus();
     }
 
-    private void renderPage() {
-        if (pageContent == null) return;
-        pageContent.removeAllViews();
-        list = null;
-        summary = null;
+    private void refreshStatus() {
+        boolean managedFeature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        boolean profileOwner = dpm != null && dpm.isProfileOwnerApp(getPackageName());
+        boolean thisIsManagedProfile = false;
+        try {
+            UserManager um = (UserManager) getSystemService(USER_SERVICE);
+            thisIsManagedProfile = um != null && um.isManagedProfile();
+        } catch (Exception ignored) { }
 
-        if (currentPage == 0) {
-            TextView heading = text("Your private space", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView description = text("A local app container managed entirely from PHANTOM SPACE.", 13, MUTED, false);
-            description.setPadding(0, dp(5), 0, dp(18));
-            pageContent.addView(description);
-
-            int ready = 0;
-            for (ApkEntry entry : imported) if (isVirtualInstalled(entry.packageName)) ready++;
-            addInfoPanel("VIRTUAL LIBRARY", imported.size() + " saved app(s)  •  " + ready + " ready");
-            Button openLibrary = button("VIEW MY APPS", true);
-            openLibrary.setOnClickListener(v -> { currentPage = 1; render(); });
-            pageContent.addView(openLibrary, new LinearLayout.LayoutParams(-1, dp(48)));
-
-            Button importButton = button("+  IMPORT APK", false);
-            importButton.setOnClickListener(v -> pickApk());
-            LinearLayout.LayoutParams importParams = new LinearLayout.LayoutParams(-1, dp(48));
-            importParams.topMargin = dp(9);
-            pageContent.addView(importButton, importParams);
-
-            TextView localNote = text("Your imported APK copies and library records are stored in PHANTOM SPACE's private app storage. Guest apps are installed through the embedded virtual runtime, not Android's normal app installer.", 12, MUTED, false);
-            localNote.setPadding(0, dp(18), 0, 0);
-            pageContent.addView(localNote);
-        } else if (currentPage == 1) {
-            TextView heading = text("My apps", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView subtitle = text("Import once. Keep your saved library between sessions.", 12, MUTED, false);
-            subtitle.setPadding(0, dp(4), 0, dp(15));
-            pageContent.addView(subtitle);
-
-            Button importButton = button("+  IMPORT APK", true);
-            importButton.setOnClickListener(v -> pickApk());
-            pageContent.addView(importButton, new LinearLayout.LayoutParams(-1, dp(48)));
-
-            summary = text("", 12, MUTED, false);
-            summary.setPadding(0, dp(16), 0, dp(10));
-            pageContent.addView(summary);
-            list = new LinearLayout(this);
-            list.setOrientation(LinearLayout.VERTICAL);
-            pageContent.addView(list);
-            refreshList();
+        if (profileOwner || thisIsManagedProfile) {
+            status.setText("ACTIVE — PHANTOM SPACE is running inside the managed profile.");
+        } else if (!managedFeature) {
+            status.setText("UNAVAILABLE — this Android build does not report managed-profile support.");
         } else {
-            TextView heading = text("Space information", 27, WHITE, true);
-            pageContent.addView(heading);
-            TextView subtitle = text("Local environment status and storage details.", 12, MUTED, false);
-            subtitle.setPadding(0, dp(4), 0, dp(16));
-            pageContent.addView(subtitle);
-
-            addInfoPanel("RUNTIME", "Embedded BlackBox application virtualization");
-            addInfoPanel("STORAGE", "PHANTOM SPACE private app storage");
-            addInfoPanel("SAVED APK LIBRARY", imported.size() + " app(s)");
-            addInfoPanel("NETWORK SIMULATOR", "Not connected — local-only design");
-
-            TextView limitation = text("Isolation boundary: this build uses application-level virtualization, not a separate Android operating system or guest kernel. Some apps and games may not work if they require unsupported Google services, Play Integrity, DRM, split APKs, special hardware or system components.", 12, MUTED, false);
-            limitation.setPadding(0, dp(8), 0, dp(14));
-            pageContent.addView(limitation);
-
-            TextView persistence = text("Persistence: installed guest apps and their virtual data are intended to remain when PHANTOM SPACE is closed or updated in place. Uninstalling PHANTOM SPACE or clearing its app data deletes its private virtual environment.", 12, MUTED, false);
-            pageContent.addView(persistence);
+            status.setText("NOT SET UP — create the Android work profile to begin.");
         }
     }
 
-    private void addInfoPanel(String title, String value) {
+    private void beginProvisioning() {
+        if (dpm == null) {
+            toast("Android Device Policy service is unavailable.");
+            return;
+        }
+        if (dpm.isProfileOwnerApp(getPackageName())) {
+            toast("PHANTOM SPACE is already running inside the private profile.");
+            return;
+        }
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS)) {
+            toast("This device does not report Android managed-profile support.");
+            return;
+        }
+        if (!dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)) {
+            showProvisioningDiagnostics();
+            return;
+        }
+
+        ComponentName admin = new ComponentName(this, PhantomAdminReceiver.class);
+        Intent provisioning = new Intent(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        provisioning.putExtra(DevicePolicyManager.EXTRA_PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME,
+                admin.flattenToString());
+
+        if (provisioning.resolveActivity(getPackageManager()) == null) {
+            toast("Android has no managed-profile setup activity available.");
+            return;
+        }
+        try {
+            startActivityForResult(provisioning, REQUEST_PROFILE);
+        } catch (Exception e) {
+            toast("Could not start Android profile setup: " + e.getClass().getSimpleName());
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_PROFILE) {
+            if (resultCode == RESULT_OK) {
+                toast("Android provisioning returned successfully. Open PHANTOM SPACE from the Work section of your launcher.");
+            } else {
+                toast("Profile setup was cancelled or could not complete. No profile was created by this app.");
+            }
+            refreshStatus();
+        }
+    }
+
+
+    private void showProvisioningDiagnostics() {
+        UserManager um = (UserManager) getSystemService(USER_SERVICE);
+        boolean allowed = dpm != null && dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE);
+        boolean managedFeature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS);
+        boolean noAddManaged = false;
+        boolean noAddUser = false;
+        boolean noAddPrivate = false;
+        boolean managedProfile = false;
+        if (um != null) {
+            noAddManaged = um.hasUserRestriction(UserManager.DISALLOW_ADD_MANAGED_PROFILE);
+            noAddUser = um.hasUserRestriction(UserManager.DISALLOW_ADD_USER);
+            managedProfile = um.isManagedProfile();
+            if (android.os.Build.VERSION.SDK_INT >= 35) {
+                noAddPrivate = um.hasUserRestriction(UserManager.DISALLOW_ADD_PRIVATE_PROFILE);
+            }
+        }
+        ComponentName admin = new ComponentName(this, PhantomAdminReceiver.class);
+        boolean adminActive = dpm != null && dpm.isAdminActive(admin);
+        String report = "Provisioning allowed: " + allowed
+                + "\nManaged-user feature: " + managedFeature
+                + "\nThis app is active device admin: " + adminActive
+                + "\nAlready a managed profile: " + managedProfile
+                + "\nRestriction no_add_managed_profile: " + noAddManaged
+                + "\nRestriction no_add_user: " + noAddUser
+                + "\nRestriction no_add_private_profile: " + noAddPrivate
+                + "\n\nThese checks show restrictions visible to this app. Samsung or system provisioning policy may impose additional limits.";
+        new AlertDialog.Builder(this).setTitle("Work profile diagnostics")
+                .setMessage(report).setPositiveButton("OK", null).show();
+    }
+
+    private void openProfileSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        } catch (Exception e) {
+            toast("Android Settings could not be opened.");
+        }
+    }
+
+    private void openWorkPlayStore() {
+        if (dpm == null || !dpm.isProfileOwnerApp(getPackageName())) {
+            toast("Open PHANTOM SPACE from the Work section first. This prevents opening your personal Play Store by mistake.");
+            return;
+        }
+        Intent launch = getPackageManager().getLaunchIntentForPackage("com.android.vending");
+        if (launch == null) {
+            toast("Play Store is not installed or enabled in this work profile. Managed Play requires supported enterprise provisioning.");
+            return;
+        }
+        try {
+            startActivity(launch);
+        } catch (Exception e) {
+            toast("The work-profile Play Store could not be opened.");
+        }
+    }
+
+    private void addPanel(String title, TextView body) {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        panel.setPadding(dp(15), dp(13), dp(15), dp(13));
         panel.setBackgroundColor(PANEL);
         TextView label = text(title, 10, ACCENT, true);
         label.setLetterSpacing(.08f);
         panel.addView(label);
-        TextView detail = text(value, 13, WHITE, false);
-        detail.setPadding(0, dp(5), 0, 0);
-        panel.addView(detail);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(9);
-        pageContent.addView(panel, params);
+        body.setPadding(0, dp(7), 0, 0);
+        panel.addView(body);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.bottomMargin = dp(11);
+        content.addView(panel, p);
     }
 
-    private void refreshList() {
-        if (currentPage == 0) {
-            renderPage();
-            return;
-        }
-        if (list == null || summary == null) return;
-        list.removeAllViews();
-        int installed = 0;
-        for (ApkEntry entry : imported) {
-            if (isVirtualInstalled(entry.packageName)) installed++;
-            addAppCard(entry);
-        }
-        summary.setText(imported.size() + " app" + (imported.size() == 1 ? "" : "s")
-                + "  •  " + installed + " ready");
-        if (imported.isEmpty()) {
-            TextView empty = text("No apps yet", 18, WHITE, true);
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(38), 0, dp(8));
-            list.addView(empty);
-            TextView hint = text("Tap IMPORT APK to add your first app.", 12, MUTED, false);
-            hint.setGravity(Gravity.CENTER);
-            list.addView(hint);
-        }
+    private void addPanel(String title, TextView body, boolean unused) {
+        addPanel(title, body);
     }
 
-    private void addAppCard(ApkEntry entry) {
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(15), dp(14), dp(15), dp(13));
-        card.setBackgroundColor(PANEL);
-
-        TextView name = text(entry.label, 16, WHITE, true);
-        card.addView(name);
-
-        boolean installed = isVirtualInstalled(entry.packageName);
-        boolean busy = busyPackages.contains(entry.packageName);
-        String state = busy ? "SETTING UP…" : installed ? "READY" : "NOT INSTALLED — RESTORING";
-        TextView status = text(state, 10, installed ? ACCENT : MUTED, true);
-        status.setPadding(0, dp(5), 0, dp(12));
-        card.addView(status);
-
-        LinearLayout actions = new LinearLayout(this);
-        Button open = button(busy ? "PLEASE WAIT" : installed ? "OPEN" : "RETRY", true);
-        open.setEnabled(!busy);
-        open.setOnClickListener(v -> {
-            if (isVirtualInstalled(entry.packageName)) launchVirtualApp(entry.packageName);
-            else installEntry(entry, false);
-        });
-        Button remove = button("REMOVE", false);
-        remove.setOnClickListener(v -> confirmRemove(entry));
-        actions.addView(open, new LinearLayout.LayoutParams(0, dp(44), 1));
-        LinearLayout.LayoutParams removeParams = new LinearLayout.LayoutParams(0, dp(44), 1);
-        removeParams.leftMargin = dp(8);
-        actions.addView(remove, removeParams);
-        card.addView(actions);
-
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
-        params.bottomMargin = dp(10);
-        list.addView(card, params);
-    }
-
-    private void pickApk() {
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/vnd.android.package-archive");
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try { startActivityForResult(intent, PICK_APK); }
-        catch (Exception e) { toast("File picker is unavailable."); }
-    }
-
-    @Override protected void onActivityResult(int request, int result, Intent data) {
-        super.onActivityResult(request, result, data);
-        if (request != PICK_APK || result != RESULT_OK || data == null || data.getData() == null) return;
-
-        File apk = null;
-        try {
-            File dir = new File(getFilesDir(), "imports");
-            if (!dir.exists() && !dir.mkdirs()) throw new Exception("Cannot create private APK storage.");
-
-            apk = new File(dir, "app_" + System.currentTimeMillis() + ".apk");
-            try (InputStream in = getContentResolver().openInputStream(data.getData());
-                 FileOutputStream out = new FileOutputStream(apk)) {
-                if (in == null) throw new Exception("Cannot read the selected file.");
-                byte[] buffer = new byte[16384];
-                int n;
-                while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
-            }
-
-            PackageInfo info = getPackageManager().getPackageArchiveInfo(apk.getAbsolutePath(), 0);
-            if (info == null || info.applicationInfo == null) throw new Exception("This is not a readable single APK. XAPK/APKM or split bundles are not supported yet.");
-            info.applicationInfo.sourceDir = apk.getAbsolutePath();
-            info.applicationInfo.publicSourceDir = apk.getAbsolutePath();
-            String label = getPackageManager().getApplicationLabel(info.applicationInfo).toString();
-
-            // Replace an older library entry for the same package, but keep its virtual installation if possible.
-            for (int i = imported.size() - 1; i >= 0; i--) {
-                ApkEntry old = imported.get(i);
-                if (old.packageName.equals(info.packageName)) {
-                    File oldFile = getApkFile(old);
-                    if (oldFile != null) oldFile.delete();
-                    imported.remove(i);
-                }
-            }
-
-            ApkEntry entry = new ApkEntry(label, info.packageName, Uri.fromFile(apk).toString());
-            imported.add(entry);
-            saveLibrary();
-            refreshList();
-            installEntry(entry, false);
-        } catch (Exception e) {
-            if (apk != null) apk.delete();
-            new AlertDialog.Builder(this).setTitle("Could not import APK")
-                    .setMessage(e.getMessage() == null ? "The file could not be imported." : e.getMessage())
-                    .setPositiveButton("OK", null).show();
-        }
-    }
-
-    // The APK stays in files/imports. If the virtual package database ever loses an entry,
-    // restore it automatically at app startup instead of asking the user to import/install again.
-    private void restoreMissingApps() {
-        new Thread(() -> {
-            for (ApkEntry entry : new ArrayList<>(imported)) {
-                if (!isVirtualInstalled(entry.packageName)) {
-                    File apk = getApkFile(entry);
-                    if (apk != null && apk.isFile()) installEntry(entry, true);
-                }
-            }
-            runOnUiThread(this::refreshList);
-        }).start();
-    }
-
-    private void installEntry(ApkEntry entry, boolean automatic) {
-        File apk = getApkFile(entry);
-        if (apk == null || !apk.isFile()) {
-            if (!automatic) toast("The saved APK is missing. Import it again.");
-            return;
-        }
-        synchronized (busyPackages) {
-            if (busyPackages.contains(entry.packageName)) return;
-            busyPackages.add(entry.packageName);
-        }
-        runOnUiThread(this::refreshList);
-
-        new Thread(() -> {
-            String failure = null;
-            try {
-                InstallResult result = BlackBoxCore.get().installPackageAsUser(apk, 0);
-                if (result == null) failure = "The virtual runtime returned no installation result.";
-                else if (!result.success) failure = result.msg == null ? "The virtual runtime rejected this APK." : result.msg;
-                else if (!BlackBoxCore.get().isInstalled(entry.packageName, 0))
-                    failure = "The runtime reported success, but the package is not present afterwards.";
-            } catch (Throwable error) {
-                failure = error.getClass().getSimpleName() + ": " + error.getMessage();
-            }
-            final String message = failure;
-            synchronized (busyPackages) { busyPackages.remove(entry.packageName); }
-            runOnUiThread(() -> {
-                refreshList();
-                if (message != null && !automatic) {
-                    new AlertDialog.Builder(this).setTitle("This app could not run here")
-                            .setMessage(message + "\n\nThe APK remains saved in your library. Some apps require split APKs, Google Play services, native features or newer runtime support.")
-                            .setPositiveButton("OK", null).show();
-                } else if (message == null && !automatic) {
-                    toast(entry.label + " is ready.");
-                }
-            });
-        }).start();
-    }
-
-    private void launchVirtualApp(String packageName) {
-        try {
-            Intent launch = BlackBoxCore.getBPackageManager().getLaunchIntentForPackage(packageName, 0);
-            if (launch == null) {
-                toast("No launchable screen was found for this app.");
-                return;
-            }
-            BlackBoxCore.get().startActivity(launch, 0);
-        } catch (Throwable error) {
-            new AlertDialog.Builder(this).setTitle("Could not open app")
-                    .setMessage(error.getClass().getSimpleName() + ": " + error.getMessage())
-                    .setPositiveButton("OK", null).show();
-        }
-    }
-
-    private void confirmRemove(ApkEntry entry) {
-        new AlertDialog.Builder(this).setTitle("Remove " + entry.label + "?")
-                .setMessage("This removes its virtual installation and the saved APK from PHANTOM SPACE.")
-                .setNegativeButton("CANCEL", null)
-                .setPositiveButton("REMOVE", (dialog, which) -> removeEntry(entry)).show();
-    }
-
-    private void removeEntry(ApkEntry entry) {
-        try {
-            if (isVirtualInstalled(entry.packageName))
-                BlackBoxCore.get().uninstallPackageAsUser(entry.packageName, 0);
-        } catch (Throwable ignored) { }
-        File apk = getApkFile(entry);
-        if (apk != null) apk.delete();
-        imported.remove(entry);
-        saveLibrary();
-        refreshList();
-    }
-
-    private File getApkFile(ApkEntry entry) {
-        if (entry == null || entry.uri == null) return null;
-        String filename = Uri.parse(entry.uri).getLastPathSegment();
-        if (filename == null || filename.contains("/") || filename.contains("\\")) return null;
-        return new File(new File(getFilesDir(), "imports"), filename);
-    }
-
-    private boolean isVirtualInstalled(String packageName) {
-        if (packageName == null || packageName.isEmpty()) return false;
-        try { return BlackBoxCore.get().isInstalled(packageName, 0); }
-        catch (Throwable ignored) { return false; }
-    }
-
-    private void loadLibrary() {
-        imported.clear();
-        try {
-            JSONArray array = new JSONArray(prefs.getString("items", "[]"));
-            for (int i = 0; i < array.length(); i++) {
-                JSONObject item = array.getJSONObject(i);
-                String uri = item.optString("uri", "");
-                String filename = uri.isEmpty() ? null : Uri.parse(uri).getLastPathSegment();
-                File apk = filename == null ? null : new File(new File(getFilesDir(), "imports"), filename);
-                if (apk != null && apk.isFile()) {
-                    imported.add(new ApkEntry(item.optString("label", "App"),
-                            item.optString("package", ""), uri));
-                }
-            }
-        } catch (Exception ignored) { }
-    }
-
-    private void saveLibrary() {
-        JSONArray array = new JSONArray();
-        try {
-            for (ApkEntry entry : imported) {
-                JSONObject item = new JSONObject();
-                item.put("label", entry.label);
-                item.put("package", entry.packageName);
-                item.put("uri", entry.uri);
-                array.put(item);
-            }
-            prefs.edit().putString("items", array.toString()).commit();
-        } catch (Exception ignored) { }
+    private void addButton(LinearLayout parent, Button button) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(50));
+        p.bottomMargin = dp(9);
+        parent.addView(button, p);
     }
 
     private Button button(String label, boolean primary) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextSize(11);
         b.setAllCaps(false);
+        b.setTextColor(WHITE);
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(primary ? Color.rgb(7, 18, 29) : WHITE);
-        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(primary ? ACCENT : Color.rgb(53, 64, 82)));
+        b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                primary ? Color.rgb(28, 105, 163) : PANEL));
         return b;
     }
 
@@ -468,12 +255,13 @@ public class MainActivity extends Activity {
         t.setText(value);
         t.setTextSize(size);
         t.setTextColor(color);
+        t.setGravity(Gravity.START);
         if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return t;
     }
 
     private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void toast(String message) {

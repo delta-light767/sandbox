@@ -3,7 +3,6 @@ pluginManagement {
         google()
         mavenCentral()
         gradlePluginPortal()
-        maven { url "https://www.jitpack.io" }
     }
 }
 
@@ -12,12 +11,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        maven { url "https://www.jitpack.io" }
     }
 }
 
 rootProject.name = "PhantomSpace"
-include ':app', ':Bcore', ':black-reflection', ':compiler'
-project(':Bcore').projectDir = file('third_party/NewBlackbox/Bcore')
-project(':black-reflection').projectDir = file('third_party/NewBlackbox/black-reflection')
-project(':compiler').projectDir = file('third_party/NewBlackbox/compiler')
+include ':app'
